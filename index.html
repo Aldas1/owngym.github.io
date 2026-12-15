@@ -139,6 +139,22 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-of
 .add-ex{margin:16px 0 12px}
 .add-ex label{display:block;font-weight:600;margin-bottom:8px}
 .add-ex .row input{flex:1 1 180px;width:auto}
+.add-ex h4{margin:0 0 8px;font:600 14px "Barlow",sans-serif;color:var(--muted)}
+.extras{margin-bottom:14px}
+.chip.add{border-color:var(--blue);color:var(--blue);font-weight:600}
+.pick{list-style:none;margin:10px 0 0;padding:0}
+.pick li+li{border-top:1px solid var(--line)}
+.pick button{appearance:none;width:100%;background:none;border:0;color:var(--ink);text-align:left;padding:10px 4px;min-height:52px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;font:inherit;border-radius:6px}
+.pick button:hover{background:var(--sunk)}
+.pick b{font-weight:600;font-size:17px}
+.pick small{color:var(--muted);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.pick .new b{color:var(--blue)}
+.pick-note{font-size:13px;color:var(--muted);margin-top:8px}
+.tag{font:600 11px "Barlow",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:2px}
+.names li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+.names li span{flex:1 1 auto}
+.names input{flex:1 1 auto;width:auto}
+.names{list-style:none;padding:0;margin:0}
 .notes{display:block;font-weight:600;margin:12px 0 16px}
 .notes textarea{margin-top:6px;font-weight:400}
 
@@ -150,8 +166,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-of
 .hist .vol .num{font-size:24px;font-weight:600}
 .hist-ex{list-style:none;padding:0;margin:12px 0 0}
 .hist-ex li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
-.hist-ex li span:last-child{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
-.hist-ex li.miss span:last-child{color:var(--red)}
+.hist-ex li>span:last-child{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.hist-ex li.miss>span:last-child{color:var(--red)}
 .note{margin-top:10px;padding:10px 12px;background:var(--sunk);border-radius:8px;font-size:15px}
 .empty{text-align:center;padding:48px 16px;color:var(--muted)}
 .empty h2{color:var(--ink);font-size:28px;margin-bottom:6px}
@@ -412,6 +428,87 @@ function allExerciseNames(){
   finishedSessions().forEach(function(p){ p[1].exercises.forEach(function(e){ set[e.name.toLowerCase()] = e.name; }); });
   return Object.keys(set).map(function(k){ return set[k]; }).sort(function(a,b){ return a.localeCompare(b); });
 }
+function isExtra(ex){ return !!ex.extra || !ex.targetReps; }
+function lastSummary(name){ var h = exHistory(name); return h.length ? {t:h[0].s.startedAt, txt:setSummary(h[0].ex)} : null; }
+function knownExercises(){
+  var map = {};
+  allExerciseNames().forEach(function(n){ map[n.toLowerCase()] = {name:n, t:0, txt:""}; });
+  finishedSessions().slice().reverse().forEach(function(p){
+    p[1].exercises.forEach(function(e){
+      if (!doneSets(e).length) return;
+      var k = e.name.toLowerCase(); if (!map[k]) map[k] = {name:e.name};
+      map[k].t = p[1].startedAt; map[k].txt = setSummary(e); if (p[1].routineId && isExtra(e)) map[k].extra = true;
+    });
+  });
+  return Object.keys(map).map(function(k){ return map[k]; }).sort(function(a,b){ return (b.t - a.t) || a.name.localeCompare(b.name); });
+}
+function lastExtras(s){
+  if (!s.routineId) return [];
+  var prev = finishedSessions().find(function(p){ return p[1].routineId === s.routineId && p[1].workoutIndex === s.workoutIndex && p[1].startedAt < s.startedAt; });
+  if (!prev) return [];
+  return prev[1].exercises.filter(function(e){ return isExtra(e) && doneSets(e).length && !s.exercises.some(function(x){ return sameName(x.name, e.name); }); }).map(function(e){ return e.name; });
+}
+function pickMatches(s, q){
+  q = q.trim().toLowerCase();
+  var words = q.split(/[\s\-]+/).filter(Boolean);
+  var offered = q ? [] : lastExtras(s);
+  var list = knownExercises().filter(function(k){ return !s.exercises.concat(offered.map(function(n){ return {name:n}; })).some(function(x){ return sameName(x.name, k.name); }); });
+  if (!words.length) list.sort(function(a,b){ return ((b.extra ? 1 : 0) - (a.extra ? 1 : 0)) || (b.t - a.t) || a.name.localeCompare(b.name); });
+  if (words.length) {
+    var squash = function(t){ return t.toLowerCase().replace(/[\s\-]+/g, ""); };
+    list = list.filter(function(k){ var n = k.name.toLowerCase(); return words.every(function(w){ return n.indexOf(w) >= 0; }) || squash(k.name).indexOf(squash(q)) >= 0; });
+    list.sort(function(a,b){ var pa = a.name.toLowerCase().indexOf(q) === 0 ? 0 : 1, pb = b.name.toLowerCase().indexOf(q) === 0 ? 0 : 1; return (pa - pb) || (b.t - a.t); });
+  }
+  return list.slice(0, words.length ? 8 : 6);
+}
+function pickHtml(sid){
+  var s = S.sessions[sid]; if (!s) return "";
+  var raw = ui.pickQ || "", q = raw.trim();
+  var list = pickMatches(s, q), h = "";
+  var exact = q && allExerciseNames().some(function(n){ return sameName(n, q); });
+  var inSession = q && s.exercises.some(function(x){ return sameName(x.name, q); });
+  if (!q && list.length) h += '<h4 style="margin-top:12px">Recent exercises</h4>';
+  if (list.length) h += '<ul class="pick">' + list.map(function(k){
+    return '<li><button data-act="pickEx" data-id="' + sid + '" data-name="' + esc(k.name) + '"><b>' + esc(k.name) + '</b><small>' + (k.t ? esc(k.txt) + '<br>' + esc(dateStr(k.t)) : 'In your routines') + '</small></button></li>';
+  }).join("") + '</ul>';
+  if (q && !exact && !inSession) h += '<ul class="pick"><li><button class="new" data-act="pickEx" data-id="' + sid + '" data-name="' + esc(q) + '"><b>Add “' + esc(q) + '” as a new exercise</b></button></li></ul>' +
+    (list.length ? '<p class="pick-note">Check the list above first so the same exercise doesn’t get two names.</p>' : '');
+  if (inSession) h += '<p class="pick-note">' + esc(q) + ' is already in this workout.</p>';
+  if (!q && !list.length) h += '<p class="pick-note">Exercises you log will show up here next time, so you can pick them instead of typing.</p>';
+  return h;
+}
+function addExercise(sid, name){
+  var s = S.sessions[sid]; name = String(name || "").trim(); if (!s || !name) return;
+  var canon = allExerciseNames().find(function(n){ return sameName(n, name); }) || name;
+  if (s.exercises.some(function(x){ return sameName(x.name, canon); })) { toast(canon + " is already in this workout."); return; }
+  var h = exHistory(canon), sets;
+  if (h.length) sets = doneSets(h[0].ex).map(function(x){ return {w:x.w, r:x.r, done:false}; });
+  else sets = [0,1,2].map(function(){ return {w:null, r:null, done:false}; });
+  s.exercises.push({name:canon, extra:true, barbell:isBarbell(canon), why:h.length ? "Last time: " + setSummary(h[0].ex) + " (" + dateStr(h[0].s.startedAt) + ")" : "New exercise", sets:sets});
+  if (!S.library.exercises[canon]) { S.library.exercises[canon] = {barbell:isBarbell(canon)}; touch("library"); }
+  touch(sid);
+}
+function renameExercise(from, to){
+  to = to.trim(); if (!to || from === to) return 0;
+  var target = allExerciseNames().find(function(n){ return sameName(n, to) && n !== from; }) || to, n = 0;
+  Object.keys(S.sessions).forEach(function(id){
+    var s = S.sessions[id], hit = false;
+    s.exercises.forEach(function(e){ if (e.name === from) { e.name = target; hit = true; } });
+    // a merge can leave the same exercise twice in one workout: fold the sets together
+    var seen = {};
+    s.exercises = s.exercises.filter(function(e){ var k = e.name.toLowerCase(); if (seen[k]) { seen[k].sets = seen[k].sets.concat(e.sets); return false; } seen[k] = e; return true; });
+    if (hit) { n++; touch(id); }
+  });
+  Object.keys(S.routines).forEach(function(id){
+    var hit = false;
+    S.routines[id].workouts.forEach(function(w){ w.exercises.forEach(function(e){ if (e.name === from) { e.name = target; hit = true; } }); });
+    if (hit) touch(id);
+  });
+  var lib = S.library.exercises;
+  if (lib[from]) { if (!lib[target]) lib[target] = lib[from]; delete lib[from]; touch("library"); }
+  if (ui.progressEx === from) ui.progressEx = target;
+  return {n:n, target:target, merged:target !== to || allExerciseNames().filter(function(x){ return sameName(x, target); }).length > 0};
+}
 function volume(s){ var v = 0; s.exercises.forEach(function(ex){ doneSets(ex).forEach(function(st){ v += (+st.w || 0) * (+st.r || 0); }); }); return v; }
 function setSummary(ex){
   var d = doneSets(ex);
@@ -504,8 +601,11 @@ function viewSession(sid, s){
   var h = '<section class="session"><div class="sess-head"><p class="muted">' + esc(s.routineName || "Free workout") + ', started ' + esc(timeStr(s.startedAt)) + (s.editing ? ' on ' + esc(dateStr(s.startedAt)) : '') + '</p>' +
     '<h2 class="big">' + esc(s.workoutName || "Workout") + '</h2></div>';
   s.exercises.forEach(function(ex, i){ h += exCard(sid, ex, i); });
-  h += '<div class="add-ex card"><label for="newEx">Add an exercise</label><div class="row"><input id="newEx" list="exList" placeholder="e.g. Pull-up" autocomplete="off" enterkeyhint="done"><button class="btn" data-act="addEx" data-id="' + sid + '">Add</button></div>' +
-    '<datalist id="exList">' + allExerciseNames().map(function(n){ return '<option value="' + esc(n) + '">'; }).join("") + '</datalist></div>';
+  var ext = lastExtras(s);
+  h += '<div class="add-ex card">';
+  if (ext.length) h += '<div class="extras"><h4>You also did these last ' + esc(s.workoutName) + '</h4><div class="chips">' + ext.map(function(n){ return '<button class="chip add" data-act="pickEx" data-id="' + sid + '" data-name="' + esc(n) + '">+ ' + esc(n) + '</button>'; }).join("") + (ext.length > 1 ? '<button class="chip" data-act="addAllExtras" data-id="' + sid + '">Add all</button>' : '') + '</div></div>';
+  h += '<label for="newEx">Add an exercise</label><input id="newEx" data-sid="' + sid + '" placeholder="Search or type a new one" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" value="' + esc(ui.pickQ || "") + '">' +
+    '<div id="pick">' + pickHtml(sid) + '</div></div>';
   h += '<label class="notes">Notes<textarea data-bind="notes" data-id="' + sid + '" rows="2" placeholder="How did it feel?">' + esc(s.notes || "") + '</textarea></label>';
   h += '<button class="btn primary wide" data-act="finish" data-id="' + sid + '">' + (s.editing ? "Save changes" : "Finish workout") + '</button>';
   h += '<div class="row center" style="margin-top:8px"><button class="btn ghost danger" data-act="discard" data-id="' + sid + '">' +
@@ -544,7 +644,7 @@ function viewHistory(){
     if (s.endedAt && s.endedAt - s.startedAt < 6 * 3600000) meta.push(dur(s.endedAt - s.startedAt));
     return '<article class="card hist"><header><div><h3>' + esc(s.workoutName || "Workout") + '</h3><p class="muted small">' + meta.join(", ") + '</p></div>' +
       '<p class="vol"><span class="num">' + fmtBig(volume(s)) + '</span> <span class="u">' + U() + ' lifted</span></p></header>' +
-      '<ul class="hist-ex">' + s.exercises.map(function(ex){ return '<li class="' + (ex.targetReps && doneSets(ex).length && !exSuccess(ex) ? "miss" : "") + '"><span>' + esc(ex.name) + '</span><span>' + esc(setSummary(ex)) + '</span></li>'; }).join("") + '</ul>' +
+      '<ul class="hist-ex">' + s.exercises.map(function(ex){ return '<li class="' + (ex.targetReps && doneSets(ex).length && !exSuccess(ex) ? "miss" : "") + '"><span>' + esc(ex.name) + (s.routineId && isExtra(ex) ? '<span class="tag">Extra</span>' : '') + '</span><span>' + esc(setSummary(ex)) + '</span></li>'; }).join("") + '</ul>' +
       (s.notes ? '<p class="note">' + esc(s.notes) + '</p>' : '') +
       '<div class="row small end" style="margin-top:8px"><button class="btn ghost" data-act="editSess" data-id="' + id + '">Edit</button>' +
       '<button class="btn ghost danger" data-act="delSess" data-id="' + id + '">' + (ui.arm === "del" + id ? "Tap again to delete" : "Delete") + '</button></div></article>';
@@ -611,6 +711,15 @@ function viewRoutines(){
     '<label class="field">Empty bar (' + U() + ')<input data-bind="bar" inputmode="decimal" value="' + esc(fmt(st.bar)) + '"></label>' +
     '<label class="field">Rest timer (seconds)<input data-bind="rest" inputmode="numeric" value="' + esc(st.rest) + '"></label></div>' +
     '<p class="muted small" style="margin-top:12px">Switching units relabels weights; it doesn’t convert them.</p></section>';
+  var known = knownExercises();
+  if (known.length) {
+    h += '<section class="card settings section-gap"><h3>Exercise names</h3><p class="muted small" style="margin-bottom:10px">Fix a typo here and it’s fixed across your history and routines. Renaming to a name that already exists merges the two, so their history becomes one.</p><ul class="names">' +
+      known.map(function(k){
+        var cnt = exHistory(k.name).length;
+        if (ui.renaming === k.name) return '<li><input id="renameIn" value="' + esc(k.name) + '" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="New name for ' + esc(k.name) + '"><button class="btn primary" data-act="renameSave">Save</button><button class="btn ghost" data-act="renameCancel">Cancel</button></li>';
+        return '<li><span>' + esc(k.name) + ' <small class="muted">' + (cnt ? cnt + (cnt === 1 ? " workout" : " workouts") : "not logged yet") + '</small></span><button class="btn ghost" data-act="renameStart" data-name="' + esc(k.name) + '">Rename</button></li>';
+      }).join("") + '</ul></section>';
+  }
   var d = daysSince(st.lastBackup);
   h += '<section class="card settings section-gap"><h3>Backup</h3><p class="muted small" style="margin-bottom:12px">Your log is stored only on this phone, inside the Home Screen app. Deleting the app icon deletes the data, so export a backup now and then and keep it in Files or iCloud Drive. Import adds a backup’s workouts and routines to what’s already here.</p>' +
     '<p style="margin-bottom:12px">' + (d == null ? "No backup yet." : "Last backup: " + esc(dateStr(st.lastBackup)) + ".") + '</p>' +
@@ -693,7 +802,7 @@ function startSession(rid, wi){
     });
   } else s.workoutName = "Workout";
   S.sessions[id] = s;
-  ui.workoutPick = null; ui.restStart = null;
+  ui.workoutPick = null; ui.restStart = null; ui.pickQ = "";
   touch(id);
   go("today");
   window.scrollTo(0, 0);
@@ -734,16 +843,25 @@ var actions = {
     if (!armed("rmEx" + c.sid + "_" + c.card.dataset.ei)) return;
     c.s.exercises.splice(+c.card.dataset.ei, 1); touch(c.sid); render();
   },
-  addEx: function(b){
-    var inp = $("#newEx"), name = inp.value.trim(), s = S.sessions[b.dataset.id];
-    if (!name) { inp.focus(); return; }
-    var canon = allExerciseNames().find(function(n){ return sameName(n, name); }) || name;
-    var h = exHistory(canon), sets;
-    if (h.length) sets = doneSets(h[0].ex).map(function(x){ return {w:x.w, r:x.r, done:false}; });
-    else sets = [0,1,2].map(function(){ return {w:null, r:null, done:false}; });
-    s.exercises.push({name:canon, barbell:isBarbell(canon), why:h.length ? "Last time: " + setSummary(h[0].ex) : "", sets:sets});
-    touch(b.dataset.id); render();
+  pickEx: function(b){
+    addExercise(b.dataset.id, b.dataset.name);
+    ui.pickQ = ""; render();
     setTimeout(function(){ var cards = document.querySelectorAll(".ex"); if (cards.length) cards[cards.length - 1].scrollIntoView({block:"center"}); }, 30);
+  },
+  addAllExtras: function(b){
+    var s = S.sessions[b.dataset.id];
+    lastExtras(s).forEach(function(n){ addExercise(b.dataset.id, n); });
+    render();
+  },
+  renameStart: function(b){ ui.renaming = b.dataset.name; render(); setTimeout(function(){ var i = $("#renameIn"); if (i) { i.focus(); i.select(); } }, 30); },
+  renameCancel: function(){ ui.renaming = null; render(); },
+  renameSave: function(){
+    var from = ui.renaming, to = ($("#renameIn") || {}).value || "";
+    if (!to.trim() || to.trim() === from) { ui.renaming = null; render(); return; }
+    var existed = allExerciseNames().some(function(n){ return n !== from && sameName(n, to); });
+    var r = renameExercise(from, to);
+    ui.renaming = null; render();
+    toast(existed ? "Merged into " + r.target : "Renamed to " + r.target);
   },
   finish: function(b){
     var id = b.dataset.id, s = S.sessions[id];
@@ -846,6 +964,7 @@ document.addEventListener("click", function(e){
 });
 document.addEventListener("input", function(e){
   var t = e.target;
+  if (t.id === "newEx") { ui.pickQ = t.value; var pk = $("#pick"); if (pk) pk.innerHTML = pickHtml(t.dataset.sid); return; }
   if (t.dataset && t.dataset.bind && binders[t.dataset.bind]) binders[t.dataset.bind](t);
 });
 document.addEventListener("change", function(e){
@@ -854,7 +973,12 @@ document.addEventListener("change", function(e){
   if (t.dataset && t.dataset.change && changers[t.dataset.change]) changers[t.dataset.change](t);
 });
 document.addEventListener("keydown", function(e){
-  if (e.key === "Enter" && e.target.id === "newEx") { e.preventDefault(); var b = document.querySelector('[data-act="addEx"]'); if (b) b.click(); }
+  if (e.key === "Enter" && e.target.id === "newEx") {
+    e.preventDefault();
+    var b = document.querySelector('#pick [data-act="pickEx"]');
+    if (b && (e.target.value || "").trim()) b.click();
+  }
+  if (e.key === "Enter" && e.target.id === "renameIn") { e.preventDefault(); actions.renameSave(); }
 });
 document.addEventListener("focusin", function(e){
   if (e.target.matches && e.target.matches(".fld input")) setTimeout(function(){ try { e.target.select(); } catch (x) {} }, 0);

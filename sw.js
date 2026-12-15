@@ -1,5 +1,5 @@
 // Iron Log offline support. Bump VERSION when you change any app file.
-const VERSION = "ironlog-v1";
+const VERSION = "ironlog-v2";
 const FONTS = "ironlog-fonts";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 
